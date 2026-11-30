@@ -21,10 +21,11 @@ $s=[IO.File]::ReadAllText($hw)
 $s=[regex]::Replace($s,'(GSRendererHW::~GSRendererHW\(\)\s*\{\s*)delete m_tc;', '$1delete m_ppp_rasterizer;'+[Environment]::NewLine+'    delete m_tc;')
 if (!$s.Contains('delete m_ppp_rasterizer;')) { throw 'Destructor patch missing' }
 [IO.File]::WriteAllText($hw,$s,[Text.UTF8Encoding]::new($false))
-Replace-Exact $th 'void RemovePartial();' @'
-void RemovePartial();
-    bool PPPHasMatchingTarget(uint32 bp, uint32 bw, uint32 psm);
-'@
+$s = [IO.File]::ReadAllText($th)
+$pattern = '(?m)^(\tvoid RemovePartial\(\);)(\r?\n)'
+if ([regex]::Matches($s,$pattern).Count -ne 1) { throw 'Outer texture cache declaration not unique' }
+$s = [regex]::Replace($s,$pattern,'$1$2    bool PPPHasMatchingTarget(uint32 bp, uint32 bw, uint32 psm);$2')
+[IO.File]::WriteAllText($th,$s,[Text.UTF8Encoding]::new($false))
 $target=@'
 bool GSTextureCache::PPPHasMatchingTarget(uint32 bp, uint32 bw, uint32 psm)
 {
