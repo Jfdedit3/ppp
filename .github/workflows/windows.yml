@@ -28,7 +28,7 @@ jobs:
           $s = [IO.File]::ReadAllText($p)
           $old = 'SetTitle( wintitle );'
           if (!$s.Contains($old)) { throw 'Upstream UI changed' }
-          $s = $s.Replace($old, 'SetTitle( L"PPP PS2 Legacy 0.2.0 - PCSX2 1.6.0" );')
+          $s = $s.Replace($old, 'SetTitle( L"PPP PS2 Legacy 0.2.1 - PCSX2 1.6.0" );')
           [IO.File]::WriteAllText($p, $s, [Text.UTF8Encoding]::new($false))
       - name: Patch legacy code for current Windows SDK and MSVC
         shell: pwsh
@@ -49,6 +49,95 @@ jobs:
           # Both use the same persistent module identifier ("xaudio2").
           $modern = "$audio/Windows/SndOut_XAudio2.cpp"
           Replace-Exact $modern '#include "SndOut_XAudio2.inl"' "#include ""SndOut_XAudio2.inl""`nSndOutModule *XAudio2_27_Out = &XA2;"
+          git diff --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Native DualSense automatic mapping
+        shell: pwsh
+        run: |
+          $cfg = 'plugins/LilyPad/Config.cpp'
+          $di = 'plugins/LilyPad/DirectInput.cpp'
+          $s = [IO.File]::ReadAllText($cfg)
+          $marker = 'void RefreshEnabledDevices(int updateDeviceList)'
+          if (!$s.Contains($marker)) { throw 'LilyPad refresh function missing' }
+          $helper = @'
+          // PPP: automatic USB DualSense mapping on the first PS2 port.
+          int BindCommand(Device *dev, unsigned int uid, unsigned int port, unsigned int slot, unsigned int padtype, int command, int sensitivity, int rapidFire, int deadZone, int skipDeadZone);
+          static bool PPPIsDualSense(Device *dev)
+          {
+              return dev->attached && dev->api == DI && dev->type == OTHER &&
+                  ((dev->productID && !_wcsnicmp(dev->productID, L"0CE6054C", 8)) ||
+                   (dev->displayName && !_wcsicmp(dev->displayName, L"DX DualSense")));
+          }
+          static void PPPAutoBindDualSense(Device *dev)
+          {
+              if (!PPPIsDualSense(dev) || !config.gameApis.directInput ||
+                  config.padConfigs[0][0].type != Dualshock2Pad)
+                  return;
+              // Do not change any manual bindings, or assign a second DualSense to port 1.
+              for (int d = 0; d < dm->numDevices; ++d) {
+                  Device *other = dm->devices[d];
+                  if (!PPPIsDualSense(other))
+                      continue;
+                  for (int port = 0; port < 2; ++port)
+                      for (int slot = 0; slot < 4; ++slot)
+                          for (int pad = 0; pad < numPadTypes; ++pad)
+                              if (other->pads[port][slot][pad].numBindings)
+                                  return;
+              }
+              const int commands[12] = {30,31,29,28,26,27,24,25,16,19,17,18};
+              int button[12], axis[4], pov = -1;
+              for (int i = 0; i < 12; ++i) button[i] = -1;
+              for (int i = 0; i < 4; ++i) axis[i] = -1;
+              const wchar_t *names[4] = {L"PPP Left X", L"PPP Left Y", L"PPP Right X", L"PPP Right Y"};
+              for (int i = 0; i < dev->numPhysicalControls; ++i) {
+                  const PhysicalControl &c = dev->physicalControls[i];
+                  if ((c.type & BUTTON) && c.id < 12)
+                      button[c.id] = c.baseVirtualControlIndex;
+                  else if (c.type == POV && c.id == 0)
+                      pov = c.baseVirtualControlIndex;
+                  else if (c.type == ABSAXIS && c.name)
+                      for (int a = 0; a < 4; ++a)
+                          if (!wcscmp(c.name, names[a]))
+                              axis[a] = c.baseVirtualControlIndex;
+              }
+              // Fail closed on an unexpected driver layout, never create a partial map.
+              for (int i = 0; i < 12; ++i) if (button[i] < 0) return;
+              for (int i = 0; i < 4; ++i) if (axis[i] < 0) return;
+              if (pov < 0) return;
+              const int positive[4] = {33,34,37,38};
+              const int negative[4] = {35,32,39,36};
+              const int directions[4] = {20,21,22,23};
+              for (int i = 0; i < 12; ++i)
+                  BindCommand(dev, dev->virtualControls[button[i]].uid, 0, 0, Dualshock2Pad, commands[i], BASE_SENSITIVITY, 0, 0, 0);
+              for (int i = 0; i < 4; ++i) {
+                  BindCommand(dev, dev->virtualControls[axis[i]+1].uid, 0, 0, Dualshock2Pad, positive[i], BASE_ANALOG_SENSITIVITY, 0, DEFAULT_DEADZONE, 1);
+                  BindCommand(dev, dev->virtualControls[axis[i]+2].uid, 0, 0, Dualshock2Pad, negative[i], BASE_ANALOG_SENSITIVITY, 0, DEFAULT_DEADZONE, 1);
+                  BindCommand(dev, dev->virtualControls[pov+i+1].uid, 0, 0, Dualshock2Pad, directions[i], BASE_SENSITIVITY, 0, DEFAULT_DEADZONE, 1);
+              }
+          }
+          '@
+          $s = $s.Replace($marker, $helper + "`n`n" + $marker)
+          $marker = 'dm->EnableDevice(i);'
+          if (!$s.Contains($marker)) { throw 'LilyPad enable call missing' }
+          $s = $s.Replace($marker, $marker + "`n                PPPAutoBindDualSense(dev);")
+          [IO.File]::WriteAllText($cfg, $s, [Text.UTF8Encoding]::new($false))
+          $s = [IO.File]::ReadAllText($di)
+          $marker = '    did->AddPhysicalControl(type, DIDFT_GETINSTANCE(lpddoi->dwType), vkey, lpddoi->tszName);'
+          if (!$s.Contains($marker)) { throw 'DirectInput enumeration hook missing' }
+          $axis = @'
+              const wchar_t *controlName = lpddoi->tszName;
+              if (type == ABSAXIS && did->type == OTHER &&
+                  ((did->productID && !_wcsnicmp(did->productID, L"0CE6054C", 8)) ||
+                   (did->displayName && !_wcsicmp(did->displayName, L"DX DualSense")))) {
+                  if (IsEqualGUID(lpddoi->guidType, GUID_XAxis)) controlName = L"PPP Left X";
+                  else if (IsEqualGUID(lpddoi->guidType, GUID_YAxis)) controlName = L"PPP Left Y";
+                  else if (IsEqualGUID(lpddoi->guidType, GUID_ZAxis)) controlName = L"PPP Right X";
+                  else if (IsEqualGUID(lpddoi->guidType, GUID_RzAxis)) controlName = L"PPP Right Y";
+              }
+              did->AddPhysicalControl(type, DIDFT_GETINSTANCE(lpddoi->dwType), vkey, controlName);
+          '@
+          $s = $s.Replace($marker, $axis)
+          [IO.File]::WriteAllText($di, $s, [Text.UTF8Encoding]::new($false))
           git diff --check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Compile SSE2 only
@@ -84,7 +173,7 @@ jobs:
           Get-ChildItem -File | Where-Object Name -Match '^(COPYING|LICENSE)' | Copy-Item -Destination bin
       - uses: actions/upload-artifact@v7
         with:
-          name: PPP-PS2-Legacy-0.2.0-SSE2-Windows
+          name: PPP-PS2-Legacy-0.2.1-SSE2-Windows
           path: |
             bin
             !bin/**/*.pdb
