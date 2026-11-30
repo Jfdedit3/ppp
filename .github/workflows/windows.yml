@@ -30,6 +30,27 @@ jobs:
           if (!$s.Contains($old)) { throw 'Upstream UI changed' }
           $s = $s.Replace($old, 'SetTitle( L"PPP PS2 Legacy 0.2.0 - PCSX2 1.6.0" );')
           [IO.File]::WriteAllText($p, $s, [Text.UTF8Encoding]::new($false))
+      - name: Patch legacy code for current Windows SDK and MSVC
+        shell: pwsh
+        run: |
+          function Replace-Exact([string]$path, [string]$old, [string]$new) {
+            $s = [IO.File]::ReadAllText($path)
+            if (!$s.Contains($old)) { throw "Expected source not found: $path" }
+            [IO.File]::WriteAllText($path, $s.Replace($old, $new), [Text.UTF8Encoding]::new($false))
+          }
+          Replace-Exact 'plugins/GSdx/Renderers/Common/GSOsdManager.h' '#include "stdafx.h"' "#include ""stdafx.h""`n#include <chrono>"
+          $audio = 'plugins/spu2-x/src'
+          $project = "$audio/Windows/Spu2-X.vcxproj"
+          $s = [IO.File]::ReadAllText($project)
+          $pattern = '(?s)<ClCompile Include="SndOut_XAudio2_27\.cpp">.*?</ClCompile>'
+          if (![regex]::IsMatch($s, $pattern)) { throw 'XAudio2.7 project entry not found' }
+          [IO.File]::WriteAllText($project, [regex]::Replace($s, $pattern, ''), [Text.UTF8Encoding]::new($false))
+          # Keep the existing legacy symbol as an alias of the modern backend.
+          # Both use the same persistent module identifier ("xaudio2").
+          $modern = "$audio/Windows/SndOut_XAudio2.cpp"
+          Replace-Exact $modern '#include "SndOut_XAudio2.inl"' "#include ""SndOut_XAudio2.inl""`nSndOutModule *XAudio2_27_Out = &XA2;"
+          git diff --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Compile SSE2 only
         shell: pwsh
         run: |
