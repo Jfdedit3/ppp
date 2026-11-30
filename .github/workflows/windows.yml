@@ -260,18 +260,7 @@ jobs:
           })
           $rate = 0
           $answer = Read-Host 'Try experimental EE underclock 75%? (y/N; may reduce game FPS)'
-          if ($answer -match '^[yo]        with:
-          name: PPP-PS2-Legacy-0.2.2-SSE2-Windows
-          path: |
-            bin
-            !bin/**/*.pdb
-            !bin/**/*.lib
-            !bin/**/*.exp
-            !bin/**/*.ilk
-            !bin/**/*.iobj
-            !bin/**/*.ipdb
-          if-no-files-found: error
-) { $rate=-1 }
+          if ($answer -in @('y','o')) { $rate=-1 }
           Set-IniValues (Join-Path $ini 'PCSX2_ui.ini') '' ([ordered]@{
               EnableSpeedHacks='enabled'; EnablePresets='disabled'
           })
