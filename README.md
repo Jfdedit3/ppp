@@ -1,5 +1,12 @@
-# PPP PS2
+# PPP PS2 Legacy
 
-Unofficial Windows x64 derivative of [PCSX2](https://github.com/PCSX2/pcsx2), compiled from pinned upstream source, not a launcher. Original license and notices remain applicable. No BIOS or games included.
+Unofficial native Windows PS2 emulator derivative of [PCSX2 1.6.0](https://github.com/PCSX2/pcsx2/tree/v1.6.0), compiled from upstream source with a custom window title. It is not a launcher. Original GPL and other license notices apply. No BIOS or games are included.
 
-Version 0.1.0: initial branded Qt window, AVX2 build. Full custom UI is not yet implemented. Download build artifacts from Actions once compilation succeeds.
+## Target: 0.2.0
+
+- Intel Pentium E5400 (2 cores, 2.7 GHz), SSE2/SSSE3, no SSE4.1 or AVX.
+- Windows 11 x64, running a Win32 executable; Radeon RX 580 and 8 GB RAM.
+- GSdx SSE2, Direct3D 11 and OpenGL rendering; LilyPad for gamepads.
+- A single Release Win32 build avoids modern Qt dependencies and additional AVX2/SSE4 configurations.
+
+Download the ZIP from [GitHub Actions](https://github.com/Jfdedit3/ppp/actions) after a successful build, extract it, and launch PPP-PS2.exe. The build remains unverified on target hardware until tested. Automatic DualSense mapping and a fully customized UI are planned, not implemented in this version. Some games may run slowly due to CPU limitations.
