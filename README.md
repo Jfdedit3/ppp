@@ -2,7 +2,7 @@
 
 Unofficial native Windows PS2 emulator derivative of [PCSX2 1.6.0](https://github.com/PCSX2/pcsx2/tree/v1.6.0), compiled from upstream source with a custom window title. It is not a launcher. Original GPL and other license notices apply. No BIOS or games are included.
 
-## Target: 0.2.2
+## Target: 0.2.3
 
 - Intel Pentium E5400 (2 cores, 2.7 GHz), SSE2/SSSE3, no SSE4.1 or AVX.
 - Windows 11 x64, running a Win32 executable; Radeon RX 580 and 8 GB RAM.
@@ -16,3 +16,7 @@ Download the ZIP from [GitHub Actions](https://github.com/Jfdedit3/ppp/actions) 
 After initial portable setup, close PPP and run `PPP-Performance.cmd` from the extracted folder. Option 1 selects native-resolution D3D11 hardware, option 2 OpenGL hardware, option 3 D3D11 software, option 4 restores the initial configuration backup. The profile disables MTVU on the two-core target and enables the performance overlay. EE underclocking is optional and may reduce actual game FPS. These settings are global and do not modify controller bindings or memory cards.
 
 Call of Duty 2: Big Red One has a known hardware texture decompression bug in PCSX2 1.6.0; the upstream hybrid renderer fix (https://github.com/PCSX2/pcsx2/pull/6401) is not backported. Hardware mode may still show corruption; software mode is slow on the E5400. No measured FPS improvement or game compatibility guarantee is claimed.
+
+## Diagnostic ZIP
+
+Start the game in windowed mode, reproduce the slow scene, then double-click `PPP-Diagnostics.cmd` in the portable folder and return to gameplay. The script samples CPU, threads, RAM, Windows GPU engine counters when available and FPS/EE/GS window titles for 20 seconds, then exports a ZIP with selected settings and emuLog.txt. PPP 0.2.3 also logs native performance metrics every five seconds when running. The tool does not upload data; review local paths in the log before sharing. Missing counters are reported as unavailable. Windows runtime testing is pending.
