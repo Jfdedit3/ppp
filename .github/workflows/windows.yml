@@ -36,7 +36,16 @@ jobs:
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           if (!$vs) { throw 'MSVC not installed' }
-          $toolset = if (Get-ChildItem "$vs\VC\Tools\MSVC" -Directory | Where-Object Name -Like '14.2*') { 'v142' } else { 'v143' }
+          $msvcRoot = Join-Path $vs 'VC\Tools\MSVC'
+          $defaultVersion = (Get-Content (Join-Path $vs 'VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt') -Raw).Trim()
+          $atl = Join-Path $msvcRoot "$defaultVersion\atlmfc\include\atlcomcli.h"
+          if (!(Test-Path $atl)) {
+            $installer = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\setup.exe'
+            $proc = Start-Process -FilePath $installer -ArgumentList @('modify', '--installPath', ('"' + $vs + '"'), '--add', 'Microsoft.VisualStudio.Component.VC.ATL', '--quiet', '--norestart', '--wait') -Wait -PassThru
+            if ($proc.ExitCode -notin @(0,3010)) { throw "ATL installation failed: $($proc.ExitCode)" }
+            if (!(Test-Path $atl)) { throw "ATL header still missing: $atl" }
+          }
+          $toolset = 'v143'
           Write-Host "Building Win32 SSE2 with $toolset"
           & msbuild PCSX2_suite.sln /m /v:m /p:Configuration=Release /p:Platform=Win32 "/p:PlatformToolset=$toolset" /p:WindowsTargetPlatformVersion=10.0 /p:MultiProcessorCompilation=true
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
