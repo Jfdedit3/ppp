@@ -28,7 +28,7 @@ jobs:
           $s = [IO.File]::ReadAllText($p)
           $old = 'SetTitle( wintitle );'
           if (!$s.Contains($old)) { throw 'Upstream UI changed' }
-          $s = $s.Replace($old, 'SetTitle( L"PPP PS2 Legacy 0.2.3 - PCSX2 1.6.0" );')
+          $s = $s.Replace($old, 'SetTitle( L"PPP PS2 Legacy 0.2.4 - PCSX2 1.6.0" );')
           [IO.File]::WriteAllText($p, $s, [Text.UTF8Encoding]::new($false))
       - name: Patch legacy code for current Windows SDK and MSVC
         shell: pwsh
@@ -177,6 +177,28 @@ jobs:
           '@
           $s = $s.Replace($marker, $marker + "`n" + $code)
           [IO.File]::WriteAllText($p, $s, [Text.UTF8Encoding]::new($false))
+      - name: Keep hardware renderer for Big Red One PAL
+        shell: pwsh
+        run: |
+          $p = 'pcsx2/gui/AppMain.cpp'
+          $s = [IO.File]::ReadAllText($p)
+          $marker = '#include "App.h"'
+          if (!$s.Contains($marker)) { throw 'App header anchor missing' }
+          $s = $s.Replace($marker, $marker + "`n#include ""Elfheader.h""")
+          $marker = 'if (EmuConfig.Gamefixes.FMVinSoftwareHack) {'
+          if ([regex]::Matches($s, [regex]::Escape($marker)).Count -ne 1) { throw 'FMV renderer hook not unique' }
+          $patch = @'
+          // PPP: the PAL Big Red One build can remain in slow software rendering
+          // after FMV detection. Prefer hardware; manual F9 remains available.
+          if (EmuConfig.Gamefixes.FMVinSoftwareHack && ElfCRC == 0xDFB26142u) {
+              Console.WriteLn("PPP FMV: skipped automatic renderer toggle for Big Red One PAL (manual F9 available), on=%d", on ? 1 : 0);
+          }
+          else if (EmuConfig.Gamefixes.FMVinSoftwareHack) {
+          '@
+          $s = $s.Replace($marker, $patch)
+          [IO.File]::WriteAllText($p, $s, [Text.UTF8Encoding]::new($false))
+          git diff --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Compile SSE2 only
         shell: pwsh
         run: |
@@ -325,7 +347,7 @@ jobs:
           Copy-Item ppp-tools/tools/PPP-Diagnostics.ps1,ppp-tools/tools/PPP-Diagnostics.cmd -Destination bin
       - uses: actions/upload-artifact@v7
         with:
-          name: PPP-PS2-Legacy-0.2.3-SSE2-Windows
+          name: PPP-PS2-Legacy-0.2.4-SSE2-Windows
           path: |
             bin
             !bin/**/*.pdb
