@@ -28,7 +28,7 @@ jobs:
           $s = [IO.File]::ReadAllText($p)
           $old = 'SetTitle( wintitle );'
           if (!$s.Contains($old)) { throw 'Upstream UI changed' }
-          $s = $s.Replace($old, 'SetTitle( L"PPP PS2 Legacy 0.2.2 - PCSX2 1.6.0" );')
+          $s = $s.Replace($old, 'SetTitle( L"PPP PS2 Legacy 0.2.3 - PCSX2 1.6.0" );')
           [IO.File]::WriteAllText($p, $s, [Text.UTF8Encoding]::new($false))
       - name: Patch legacy code for current Windows SDK and MSVC
         shell: pwsh
@@ -149,6 +149,33 @@ jobs:
           if (!$s.Contains($old)) { throw 'Renderer default not found' }
           $s = $s.Replace($old, 'std::to_string(static_cast<int>(GSRendererType::DX1011_HW));')
           $s = [regex]::Replace($s, '(m_default_configuration\["extrathreads"\]\s*=\s*)"2";', '${1}"1";')
+          [IO.File]::WriteAllText($p, $s, [Text.UTF8Encoding]::new($false))
+      - name: Record native performance metrics
+        shell: pwsh
+        run: |
+          $p = 'pcsx2/gui/FrameForGS.cpp'
+          $s = [IO.File]::ReadAllText($p)
+          $marker = '#include <iomanip>'
+          if (!$s.Contains($marker)) { throw 'Header anchor missing' }
+          $s = $s.Replace($marker, $marker + "`n#include <chrono>")
+          $marker = 'GSgetTitleInfo2( gsDest, sizeof(gsDest) );'
+          if (!$s.Contains($marker)) { throw 'Performance anchor missing' }
+          $code = @'
+              // PPP diagnostic: sample native metrics every five seconds.
+              static auto ppp_last_sample = std::chrono::steady_clock::now();
+              const auto ppp_now = std::chrono::steady_clock::now();
+              if (!CoreThread.IsPaused() && ppp_now - ppp_last_sample >= std::chrono::seconds(5))
+              {
+                  ppp_last_sample = ppp_now;
+                  const bool has_cpu_stats = m_CpuUsage.IsImplemented();
+                  Console.WriteLn("PPP PERF: FPS=%.2f Speed=%.1f%% EE=%d GS=%d VU=%d Renderer=%s",
+                      fps, percentage,
+                      has_cpu_stats ? m_CpuUsage.GetEEcorePct() : -1,
+                      has_cpu_stats ? m_CpuUsage.GetGsPct() : -1,
+                      has_cpu_stats && THREAD_VU1 ? m_CpuUsage.GetVUPct() : -1, gsDest);
+              }
+          '@
+          $s = $s.Replace($marker, $marker + "`n" + $code)
           [IO.File]::WriteAllText($p, $s, [Text.UTF8Encoding]::new($false))
       - name: Compile SSE2 only
         shell: pwsh
@@ -281,9 +308,24 @@ jobs:
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0PPP-Performance.ps1"
           pause
           '@ | Set-Content bin/PPP-Performance.cmd -Encoding ascii
+      - name: Checkout PPP diagnostic scripts
+        uses: actions/checkout@v7
+        with:
+          repository: Jfdedit3/ppp
+          ref: ${{ github.sha }}
+          path: ppp-tools
+      - name: Package diagnostics
+        shell: pwsh
+        run: |
+          $script = Get-Content ppp-tools/tools/PPP-Diagnostics.ps1 -Raw
+          $tokens = $null
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseInput($script, [ref]$tokens, [ref]$errors)
+          if ($errors.Count) { throw ($errors | Out-String) }
+          Copy-Item ppp-tools/tools/PPP-Diagnostics.ps1,ppp-tools/tools/PPP-Diagnostics.cmd -Destination bin
       - uses: actions/upload-artifact@v7
         with:
-          name: PPP-PS2-Legacy-0.2.2-SSE2-Windows
+          name: PPP-PS2-Legacy-0.2.3-SSE2-Windows
           path: |
             bin
             !bin/**/*.pdb
