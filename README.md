@@ -2,7 +2,7 @@
 
 Unofficial native Windows PS2 emulator derivative of [PCSX2 1.6.0](https://github.com/PCSX2/pcsx2/tree/v1.6.0), compiled from upstream source with a custom window title. It is not a launcher. Original GPL and other license notices apply. No BIOS or games are included.
 
-## Target: 0.2.1
+## Target: 0.2.2
 
 - Intel Pentium E5400 (2 cores, 2.7 GHz), SSE2/SSSE3, no SSE4.1 or AVX.
 - Windows 11 x64, running a Win32 executable; Radeon RX 580 and 8 GB RAM.
@@ -10,3 +10,9 @@ Unofficial native Windows PS2 emulator derivative of [PCSX2 1.6.0](https://githu
 - A single Release Win32 build avoids modern Qt dependencies and additional AVX2/SSE4 configurations.
 
 Download the ZIP from [GitHub Actions](https://github.com/Jfdedit3/ppp/actions) after a successful build, extract it, and launch PPP-PS2.exe. The build remains unverified on target hardware until tested. USB DualSense automatic mapping is integrated in LilyPad: plug the controller in before starting the emulator, keep DirectInput enabled and Port 1 set to DualShock 2. Existing DualSense bindings are preserved. The layout maps both sticks, D-pad, face buttons, shoulders, digital triggers, Create/Options and stick clicks. Physical hardware validation is pending; Bluetooth, adaptive triggers and vibration are not guaranteed. A fully customized UI remains planned. Some games may run slowly due to CPU limitations.
+
+## Low-end performance profiles
+
+After initial portable setup, close PPP and run `PPP-Performance.cmd` from the extracted folder. Option 1 selects native-resolution D3D11 hardware, option 2 OpenGL hardware, option 3 D3D11 software, option 4 restores the initial configuration backup. The profile disables MTVU on the two-core target and enables the performance overlay. EE underclocking is optional and may reduce actual game FPS. These settings are global and do not modify controller bindings or memory cards.
+
+Call of Duty 2: Big Red One has a known hardware texture decompression bug in PCSX2 1.6.0; the upstream hybrid renderer fix (https://github.com/PCSX2/pcsx2/pull/6401) is not backported. Hardware mode may still show corruption; software mode is slow on the E5400. No measured FPS improvement or game compatibility guarantee is claimed.
