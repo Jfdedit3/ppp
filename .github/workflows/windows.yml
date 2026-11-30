@@ -42,7 +42,7 @@ jobs:
           $audio = 'plugins/spu2-x/src'
           $project = "$audio/Windows/Spu2-X.vcxproj"
           $s = [IO.File]::ReadAllText($project)
-          $pattern = '(?s)<ClCompile Include="SndOut_XAudio2_27\.cpp">.*?</ClCompile>'
+          $pattern = '(?m)^[ \t]*<ClCompile Include="SndOut_XAudio2_27\.cpp">[\s\S]*?</ClCompile>\r?\n'
           if (![regex]::IsMatch($s, $pattern)) { throw 'XAudio2.7 project entry not found' }
           [IO.File]::WriteAllText($project, [regex]::Replace($s, $pattern, ''), [Text.UTF8Encoding]::new($false))
           # Keep the existing legacy symbol as an alias of the modern backend.
