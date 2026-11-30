@@ -17,7 +17,6 @@ void SwSpriteRender();
     GSRasterizer* m_ppp_rasterizer = nullptr;
     unsigned int m_ppp_texture_draws = 0;
 '@
-Replace-Exact $hw "GSRendererHW::~GSRendererHW()" 'GSRendererHW::~GSRendererHW()'
 $s=[IO.File]::ReadAllText($hw)
 $s=[regex]::Replace($s,'(GSRendererHW::~GSRendererHW\(\)\s*\{\s*)delete m_tc;', '$1delete m_ppp_rasterizer;'+[Environment]::NewLine+'    delete m_tc;')
 if (!$s.Contains('delete m_ppp_rasterizer;')) { throw 'Destructor patch missing' }
@@ -114,7 +113,7 @@ static void PPPConvertVertexBuffer(const GSDrawingContext* context, GSVertexSW* 
 	}
 
 	#else
-	
+
 	GSVector4i off = (GSVector4i)context->XYOFFSET;
 	GSVector4 tsize = GSVector4(0x10000 << context->TEX0.TW, 0x10000 << context->TEX0.TH, 1, 0);
 
@@ -320,7 +319,7 @@ bool GSRendererHW::PPPSwTextureDraw()
 	bool zwrite = zm != 0xffffffff;
 	bool ztest = context->TEST.ZTE && context->TEST.ZTST > ZTST_ALWAYS;
 	/*
-	printf("%05x %d %05x %d %05x %d %dx%d\n", 
+	printf("%05x %d %05x %d %05x %d %dx%d\n",
 		fwrite || ftest ? m_context->FRAME.Block() : 0xfffff, m_context->FRAME.PSM,
 		zwrite || ztest ? m_context->ZBUF.Block() : 0xfffff, m_context->ZBUF.PSM,
 		PRIM->TME ? m_context->TEX0.TBP0 : 0xfffff, m_context->TEX0.PSM, (int)m_context->TEX0.TW, (int)m_context->TEX0.TH);
@@ -583,7 +582,7 @@ bool GSRendererHW::PPPSwTextureDraw()
 			#endif
 			{
 				gd.sel.notest = 0;
-			
+
 				break;
 			}
 		}
