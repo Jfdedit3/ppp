@@ -28,7 +28,7 @@ jobs:
           $s = [IO.File]::ReadAllText($p)
           $old = 'SetTitle( wintitle );'
           if (!$s.Contains($old)) { throw 'Upstream UI changed' }
-          $s = $s.Replace($old, 'SetTitle( L"PPP PS2 Legacy 0.2.1 - PCSX2 1.6.0" );')
+          $s = $s.Replace($old, 'SetTitle( L"PPP PS2 Legacy 0.2.2 - PCSX2 1.6.0" );')
           [IO.File]::WriteAllText($p, $s, [Text.UTF8Encoding]::new($false))
       - name: Patch legacy code for current Windows SDK and MSVC
         shell: pwsh
@@ -140,6 +140,16 @@ jobs:
           [IO.File]::WriteAllText($di, $s, [Text.UTF8Encoding]::new($false))
           git diff --check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Configure low-end renderer defaults
+        shell: pwsh
+        run: |
+          $p = 'plugins/GSdx/GSdx.cpp'
+          $s = [IO.File]::ReadAllText($p)
+          $old = 'std::to_string(static_cast<int>(GSRendererType::Default));'
+          if (!$s.Contains($old)) { throw 'Renderer default not found' }
+          $s = $s.Replace($old, 'std::to_string(static_cast<int>(GSRendererType::DX1011_HW));')
+          $s = [regex]::Replace($s, '(m_default_configuration\["extrathreads"\]\s*=\s*)"2";', '${1}"1";')
+          [IO.File]::WriteAllText($p, $s, [Text.UTF8Encoding]::new($false))
       - name: Compile SSE2 only
         shell: pwsh
         run: |
@@ -171,9 +181,120 @@ jobs:
           git diff | Out-File bin/PPP-source-changes.patch -Encoding utf8
           Set-Content bin/PPP-source.txt "Source: https://github.com/PCSX2/pcsx2/tree/v1.6.0 ; build recipe: https://github.com/Jfdedit3/ppp ; upstream commit: $(git rev-parse HEAD)"
           Get-ChildItem -File | Where-Object Name -Match '^(COPYING|LICENSE)' | Copy-Item -Destination bin
+      - name: Add reversible performance profiles
+        shell: pwsh
+        run: |
+          $script = @'
+          $ErrorActionPreference = 'Stop'
+          Set-Location -LiteralPath $PSScriptRoot
+          if (Get-Process -Name 'PPP-PS2','pcsx2' -ErrorAction SilentlyContinue) { throw 'Close the emulator before applying a profile.' }
+          $ini = Join-Path $PSScriptRoot 'inis'
+          if (!(Test-Path (Join-Path $ini 'PCSX2_ui.ini')) -or !(Test-Path (Join-Path $ini 'PCSX2_vm.ini'))) {
+              throw 'Start the portable emulator once, finish initial setup, close it, then run this tool.'
+          }
+          Write-Host 'PPP PS2 - low-end CPU profiles (global, reversible)'
+          Write-Host '1 = Direct3D 11 Hardware (fast; known CoD texture bug possible)'
+          Write-Host '2 = OpenGL Hardware (alternative; texture bug possible)'
+          Write-Host '3 = Direct3D 11 Software (correct textures, slow on dual-core)'
+          Write-Host '4 = Restore the previous backed-up settings'
+          $mode = Read-Host 'Choose 1, 2, 3 or 4'
+          $backup = Join-Path $PSScriptRoot 'PPP-performance-backup'
+          $files = @('GSdx.ini','PCSX2_ui.ini','PCSX2_vm.ini')
+          if ($mode -eq '4') {
+              if (!(Test-Path (Join-Path $backup 'PCSX2_vm.ini'))) { throw 'No backup available.' }
+              foreach ($name in $files) {
+                  $src = Join-Path $backup $name
+                  if (Test-Path $src) { Copy-Item $src (Join-Path $ini $name) -Force }
+                  elseif (Test-Path (Join-Path $ini $name)) { Remove-Item (Join-Path $ini $name) }
+              }
+              Write-Host 'Original settings restored. No controller or save files changed.'
+              exit 0
+          }
+          if ($mode -notin @('1','2','3')) { throw 'Invalid selection.' }
+          if (!(Test-Path $backup)) {
+              New-Item $backup -ItemType Directory | Out-Null
+              foreach ($name in $files) {
+                  $src = Join-Path $ini $name
+                  if (Test-Path $src) { Copy-Item $src (Join-Path $backup $name) }
+              }
+          }
+          function Set-IniValues([string]$path,[string]$section,[System.Collections.IDictionary]$values) {
+              $lines = [System.Collections.Generic.List[string]]::new()
+              if (Test-Path $path) { $lines.AddRange([string[]][IO.File]::ReadAllLines($path)) }
+              $start = 0; $end = $lines.Count
+              if ($section) {
+                  $start = -1
+                  for ($i=0; $i -lt $lines.Count; $i++) {
+                      if ($lines[$i].Trim() -eq "[$section]") { $start=$i+1; break }
+                  }
+                  if ($start -eq -1) {
+                      $lines.Add("[$section]"); $start=$lines.Count; $end=$start
+                  } else {
+                      for ($i=$start; $i -lt $lines.Count; $i++) {
+                          if ($lines[$i] -match '^\s*\[') { $end=$i; break }
+                      }
+                  }
+              } elseif ([IO.Path]::GetFileName($path) -ne 'GSdx.ini') {
+                  for ($i=0; $i -lt $lines.Count; $i++) {
+                      if ($lines[$i] -match '^\s*\[') { $end=$i; break }
+                  }
+              }
+              foreach ($key in $values.Keys) {
+                  $pattern = '^\s*'+[regex]::Escape($key)+'\s*='
+                  $found = $false
+                  for ($i=$start; $i -lt $end; $i++) {
+                      if ($lines[$i] -match $pattern) {
+                          $lines[$i] = "$key=$($values[$key])"; $found=$true
+                      }
+                  }
+                  if (!$found) { $lines.Insert($end, "$key=$($values[$key])"); $end++ }
+              }
+              [IO.File]::WriteAllLines($path, $lines.ToArray(), [Text.UTF8Encoding]::new($false))
+          }
+          $renderer = @{ '1'=3; '2'=12; '3'=4 }[$mode]
+          Set-IniValues (Join-Path $ini 'GSdx.ini') '' ([ordered]@{
+              Renderer=$renderer; upscale_multiplier=1; accurate_blending_unit_d3d11=1;
+              accurate_blending_unit=1; MaxAnisotropy=0; fxaa=0; aa1=0; shaderfx=0;
+              ShadeBoost=0; TVShader=0; extrathreads=1; vsync=0;
+              UserHacks=0; osd_monitor_enabled=1
+          })
+          $rate = 0
+          $answer = Read-Host 'Try experimental EE underclock 75%? (y/N; may reduce game FPS)'
+          if ($answer -match '^[yo]        with:
+          name: PPP-PS2-Legacy-0.2.2-SSE2-Windows
+          path: |
+            bin
+            !bin/**/*.pdb
+            !bin/**/*.lib
+            !bin/**/*.exp
+            !bin/**/*.ilk
+            !bin/**/*.iobj
+            !bin/**/*.ipdb
+          if-no-files-found: error
+) { $rate=-1 }
+          Set-IniValues (Join-Path $ini 'PCSX2_ui.ini') '' ([ordered]@{
+              EnableSpeedHacks='enabled'; EnablePresets='disabled'
+          })
+          Set-IniValues (Join-Path $ini 'PCSX2_vm.ini') 'EmuCore/Speedhacks' ([ordered]@{
+              EECycleRate=$rate; EECycleSkip=0; IntcStat='enabled'; WaitLoop='enabled';
+              vuFlagHack='enabled'; vuThread='disabled'; fastCDVD='disabled'
+          })
+          Write-Host 'Profile applied. Start PPP-PS2.exe. F9 toggles hardware/software in game.'
+          Write-Host 'Compare emulation speed, EE and GS load; restore with option 4 if needed.'
+          '@
+          [IO.File]::WriteAllText((Join-Path (Resolve-Path bin) 'PPP-Performance.ps1'), $script, [Text.UTF8Encoding]::new($false))
+          $tokens = $null
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseInput($script, [ref]$tokens, [ref]$errors)
+          if ($errors.Count) { throw ($errors | Out-String) }
+          @'
+          @echo off
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0PPP-Performance.ps1"
+          pause
+          '@ | Set-Content bin/PPP-Performance.cmd -Encoding ascii
       - uses: actions/upload-artifact@v7
         with:
-          name: PPP-PS2-Legacy-0.2.1-SSE2-Windows
+          name: PPP-PS2-Legacy-0.2.2-SSE2-Windows
           path: |
             bin
             !bin/**/*.pdb
