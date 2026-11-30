@@ -1,0 +1,61 @@
+name: PPP PS2 Windows x64
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 120
+    env:
+      DEBUG: 0
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: PCSX2/pcsx2
+          ref: 2076d329bd49101987ab2682270d7afcfe79d876
+      - name: Customize native Qt interface
+        shell: pwsh
+        run: |
+          $p = 'pcsx2-qt/MainWindow.cpp'
+          $s = Get-Content $p -Raw
+          $old = 'QString main_title(QtHost::GetAppNameAndVersion() + suffix);'
+          if (!$s.Contains($old)) { throw 'Upstream UI changed' }
+          $s = $s.Replace($old, 'QString main_title(QStringLiteral("PPP PS2 0.1.0 - Based on PCSX2") + suffix);')
+          Set-Content $p $s -Encoding utf8
+      - uses: actions/cache@v6
+        id: deps
+        with:
+          path: deps
+          key: ppp-windows-x64-deps-${{ hashFiles('.github/workflows/scripts/windows/build-dependencies.bat', '.github/workflows/scripts/common/*.patch') }}
+      - name: Build dependencies
+        if: steps.deps.outputs.cache-hit != 'true'
+        shell: cmd
+        run: call .github\workflows\scripts\windows\build-dependencies.bat
+      - uses: microsoft/setup-msbuild@v3
+      - name: Download game patches
+        shell: pwsh
+        run: Invoke-WebRequest 'https://github.com/PCSX2/pcsx2_patches/releases/latest/download/patches.zip' -OutFile bin/resources/patches.zip
+      - name: Compile
+        shell: cmd
+        run: msbuild PCSX2_qt.slnx /m /v:m /p:Configuration="Release AVX2" /p:Platform=x64
+      - name: Package
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem bin -Recurse -Filter 'pcsx2-qt.exe' | Select-Object -First 1
+          if (!$exe) { throw 'Emulator executable missing' }
+          Copy-Item $exe.FullName (Join-Path $exe.DirectoryName 'PPP-PS2.exe')
+          git diff | Out-File bin/PPP-source-changes.patch -Encoding utf8
+          Set-Content bin/PPP-source.txt 'Source: https://github.com/PCSX2/pcsx2/tree/2076d329bd49101987ab2682270d7afcfe79d876 ; build recipe: https://github.com/Jfdedit3/ppp'
+          Get-ChildItem -File | Where-Object Name -Match '^(COPYING|LICENSE)' | Copy-Item -Destination bin
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PPP-PS2-0.1.0-Windows-x64
+          path: |
+            bin
+            !bin/**/*.pdb
+            !bin/**/*.lib
+            !bin/**/*.exp
+          if-no-files-found: error
