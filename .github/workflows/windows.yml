@@ -2,7 +2,7 @@ name: PPP PS2 Legacy SSE2
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/windows.yml']
+    paths: ['.github/workflows/windows.yml', 'tools/**']
   workflow_dispatch:
 permissions:
   contents: read
