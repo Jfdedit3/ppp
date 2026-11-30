@@ -28,7 +28,7 @@ jobs:
           $s = [IO.File]::ReadAllText($p)
           $old = 'SetTitle( wintitle );'
           if (!$s.Contains($old)) { throw 'Upstream UI changed' }
-          $s = $s.Replace($old, 'SetTitle( L"PPP PS2 Legacy 0.2.4 - PCSX2 1.6.0" );')
+          $s = $s.Replace($old, 'SetTitle( L"PPP PS2 Legacy 0.2.5 - PCSX2 1.6.0" );')
           [IO.File]::WriteAllText($p, $s, [Text.UTF8Encoding]::new($false))
       - name: Patch legacy code for current Windows SDK and MSVC
         shell: pwsh
@@ -199,6 +199,16 @@ jobs:
           [IO.File]::WriteAllText($p, $s, [Text.UTF8Encoding]::new($false))
           git diff --check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Checkout PPP source patches and diagnostic scripts
+        uses: actions/checkout@v7
+        with:
+          repository: Jfdedit3/ppp
+          ref: ${{ github.sha }}
+          path: ppp-tools
+      - name: Apply experimental SSE2 hybrid renderer
+        shell: pwsh
+        run: |
+          & ./ppp-tools/tools/Apply-HybridRenderer.ps1
       - name: Compile SSE2 only
         shell: pwsh
         run: |
@@ -330,12 +340,6 @@ jobs:
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0PPP-Performance.ps1"
           pause
           '@ | Set-Content bin/PPP-Performance.cmd -Encoding ascii
-      - name: Checkout PPP diagnostic scripts
-        uses: actions/checkout@v7
-        with:
-          repository: Jfdedit3/ppp
-          ref: ${{ github.sha }}
-          path: ppp-tools
       - name: Package diagnostics
         shell: pwsh
         run: |
@@ -347,7 +351,7 @@ jobs:
           Copy-Item ppp-tools/tools/PPP-Diagnostics.ps1,ppp-tools/tools/PPP-Diagnostics.cmd -Destination bin
       - uses: actions/upload-artifact@v7
         with:
-          name: PPP-PS2-Legacy-0.2.4-SSE2-Windows
+          name: PPP-PS2-Legacy-0.2.5-SSE2-Windows
           path: |
             bin
             !bin/**/*.pdb
